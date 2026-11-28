@@ -14,3 +14,6 @@ venv/
 # datos generados (el init.sql se genera en el build de Docker)
 init.sql
 *.csv
+mysql_data/
+mongo_data/
+neo4j_data/
