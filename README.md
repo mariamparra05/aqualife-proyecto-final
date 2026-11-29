@@ -1,69 +1,91 @@
-# 🐠 AquaLife — Proyecto Final de Base de Datos
+# AquaLife — Proyecto Final de Bases de Datos
 
-Plataforma digital de red social y comercio electrónico dedicada a conectar a entusiastas del acuarismo a nivel global. Este repositorio contiene la solución integral desarrollada para el proyecto final de la asignatura **Bases de Datos** (Licenciatura en Ciencia de Datos, Curso 2026-2027).
+Proyecto desarrollado para la asignatura **Bases de Datos** (Licenciatura en Ciencia de Datos, curso 2026-2027), sobre la plataforma **AquaLife** (comunidad de acuarismo y tienda en línea).
 
----
-
-## 📋 Descripción del Proyecto
-
-**AquaLife** es una comunidad global donde los usuarios comparten experiencias sobre el cuidado de peces, invertebrados, plantas acuáticas y corales, además de operar un *marketplace* especializado.
-
-Asumiendo el rol de analistas de datos en *AquaSolutions* tras una reestructuración sin documentación previa, este proyecto abarca:
-* **Ingeniería inversa** y modelado conceptual/lógico de la base de datos heredada.
-* **Analítica avanzada en SQL** sobre el comportamiento de usuarios, *influencers* y detección de fraudes en vendedores.
-* **Arquitectura políglota (SQL + NoSQL)** combinando **MySQL**, **Neo4j** y **MongoDB** para resolver conversaciones anidadas y documentación jerárquica de especies.
-* **Panel de control interactivo en Streamlit** conectado directamente mediante consultas SQL nativas (sin uso de ORM).
+**Integrantes:**
+* Mariam Parra Cárdenas
+* Angie Rosquet Rodríguez
+* Henry Reyes Beausoleil
 
 ---
 
-## 🛠️ Stack Tecnológico
+## Qué abarca el proyecto
 
-* **Base de Datos Relacional:** MySQL (desplegado en Docker).
-* **Bases de Datos NoSQL:** 
-  * **Neo4j** (Base de datos orientada a grafos para hilos de conversaciones).
-  * **MongoDB** (Base de datos documental para fichas y documentación variable de especies).
-* **Backend y Analítica:** Python con drivers nativos (`mysql-connector-python` / `pymysql`, `neo4j`, `pymongo`) cumpliendo la restricción de **cero ORM**.
-* **Frontend / Dashboard:** Streamlit.
-* **Modelado y Documentación:** Diagrams.net (`draw.io`) y generación automatizada de reportes en PDF.
+A partir de la base de datos inicial y la orientación del curso, el trabajo cubre:
+
+* **Modelo conceptual (MERX):** Diagrama del modelo entidad-relación extendido en `docs/Merx_aqualife.png`.
+* **Consultas, trigger y procedimiento en MySQL:** Consultas analíticas (`3a`–`3i`), auditoría automática de precios en `Historial_Precios` mediante `trg_auditoria_precios`, procedimiento almacenado `sp_analisis_usuario` y vistas/scripts auxiliares.
+* **Hilos de comentarios (relacional vs. grafo):** Extensión relacional con respuestas anidadas (`IDC`, `IDC_Padre`, `Fecha`) e implementación equivalente en **Neo4j** conservando los mismos identificadores de comentario (`IDC`).
+* **Documentación jerárquica de especies (MongoDB):** Fichas principales de especies vinculadas con los identificadores de MySQL y documentos secundarios de estructura variable (certificado sanitario, guía de alimentación estacional, manual de tratamiento de enfermedades, historial de crecimiento y análisis de agua).
+* **Aplicación web en Streamlit:** Panel multipágina conectado mediante drivers nativos y SQL explícito, **sin uso de ORM**.
+* **Pruebas automatizadas:** Suite de verificación en `pruebas/probar_proyecto.py`.
 
 ---
 
-## 📂 Estructura del Repositorio
+## Estructura del repositorio
 
 ```text
 aqualife/
-├── README.md
-├── .gitignore
-├── .env.example
-├── docker-compose.yml
-├── Dockerfile
-├── generate_init_sql.py
-├── 000-hash-init.sh
-├── zzz-cleanup.sh
-│
 ├── app/
 │   ├── main.py
 │   ├── db.py
+│   ├── estilo.py
 │   ├── hilos.py
 │   ├── documentos.py
 │   ├── requirements.txt
 │   └── pages/
-│
+│       ├── 1_Selector_de_consultas.py
+│       ├── 2_Analisis_de_usuario.py
+│       ├── 3_Gestion_de_conversaciones.py
+│       ├── 4_Explorador_de_documentos.py
+│       └── 5_Gestor_de_precios.py
+├── docs/
+│   ├── Merx_aqualife.png
+│   └── informe/
+│       ├── datos.json
+│       ├── generar_informe.py
+│       └── requirements.txt
+├── nosql/
+│   ├── benchmark_hilos.py
+│   ├── documentos_mongo/
+│   │   ├── cargar_fichas.py
+│   │   └── consulta_especie.py
+│   └── hilos_neo4j/
+│       ├── cargar_hilo_neo4j.py
+│       └── consultas.cypher
+├── pruebas/
+│   └── probar_proyecto.py
 ├── sql/
 │   ├── 01_consultas/
-│   ├── 02_... - 06_... (.sql)
+│   │   ├── 3a.sql
+│   │   ├── 3b.sql
+│   │   ├── 3c.sql
+│   │   ├── 3d.sql
+│   │   ├── 3e.sql
+│   │   ├── 3h2.sql
+│   │   ├── 3h4.sql
+│   │   └── 3i.sql
+│   ├── 09_archivados_ddl/
+│   │   ├── 3f.sql
+│   │   ├── 3g.sql
+│   │   ├── 3h1.sql
+│   │   └── 3h3.sql
+│   ├── 02_trigger_historial_precios.sql
+│   ├── 03_sp_analisis_usuario.sql
+│   ├── 04_hilos_comentarios.sql
+│   ├── 05_mejoras_diseno.sql
+│   ├── 06_casos_prueba_3i.sql
+│   ├── 07_vistas_3h.sql
+│   ├── 08_limpiar_duplicados.sql
 │   ├── cargar_sql.sh
 │   └── LEEME.md
-│
-├── nosql/
-│   ├── hilos_neo4j/
-│   └── documentos_mongo/
-│
-└── docs/
-    ├── MERX.png / .pdf / .drawio
-    ├── Diseno_logico.png
-    ├── Diseno_MERX_y_Logico_AquaLife.pdf
-    ├── Informe_Tecnico.pdf
-    ├── README_provisto.md
-    └── informe/
-
+├── .env.example
+├── .gitignore
+├── 000-hash-init.sh
+├── aplicar.sh
+├── docker-compose.yml
+├── Dockerfile
+├── generate_init_sql.py
+├── LICENSE
+├── README.md
+└── zzz-cleanup.sh
