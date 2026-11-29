@@ -1,12 +1,4 @@
--- 3.i Deteccion de vendedores con comportamiento anomalo.  Vendedor = Usuario (Compra.IDUV).
--- Cuatro patrones, cada uno con una puntuacion de 0 a 1 y una evidencia en texto.
--- Indice de sospecha = 0.30*P1 + 0.25*P2 + 0.25*P3 + 0.20*P4  (pesos que suman 1).
--- Umbrales (documentar en el informe; ajustables):
---   P1 variacion de precio > 30 % del mismo producto dentro de un mismo mes (sin justificacion temporal)
---   P2 al menos 10 ventas calificadas y mas del 25 % de cada extremo (5 y 1)
---   P3 al menos 5 compradores y 80 % o mas de ellos con 1 compra o menos a otros vendedores
---   P4 producto con 3 o mas vendedores, precio medio del vendedor a mas de 2 desviaciones del resto
--- Para ver casos reales con los datos aleatorios ejecutar antes 06_casos_prueba_3i.sql
+
 WITH p1_det AS (
     SELECT IDUV, IDProd, anio, mes, variacion,
            ROW_NUMBER() OVER (PARTITION BY IDUV ORDER BY variacion DESC, IDProd) AS rn,

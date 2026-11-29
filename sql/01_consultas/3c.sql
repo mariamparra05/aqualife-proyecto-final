@@ -1,5 +1,4 @@
--- 3.c Distribucion de edades por rangos de diez anios (11-20, 21-30, ...).
--- Edad = anios cumplidos hasta hoy. Porcentaje sobre el total de usuarios.
+
 WITH edades AS (
     SELECT IDU, TIMESTAMPDIFF(YEAR, FechaDeNacimiento, CURDATE()) AS Edad
     FROM Usuario
