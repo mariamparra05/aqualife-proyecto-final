@@ -4,6 +4,8 @@ import streamlit as st
 from db import call_procedure, run_query, nativo
 
 st.set_page_config(page_title="Análisis de usuario", layout="wide")
+from estilo import aplicar  # noqa: E402
+aplicar()
 st.title("Análisis de usuario")
 st.caption("Usa el procedimiento almacenado sp_analisis_usuario")
 

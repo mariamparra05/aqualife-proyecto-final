@@ -2,6 +2,8 @@ import streamlit as st
 from documentos import get_documentos_especie, listar_especies_con_ficha, NOMBRES_TIPO
 
 st.set_page_config(page_title="Explorador de documentos", layout="wide")
+from estilo import aplicar  # noqa: E402
+aplicar()
 st.title("Explorador de documentos")
 st.caption("Ficha de especie y documentos secundarios (MongoDB)")
 

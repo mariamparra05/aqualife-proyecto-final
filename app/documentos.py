@@ -1,4 +1,4 @@
-"""Documentos jerarquicos de especies (MongoDB): ficha principal + documentos secundarios incrustados."""
+
 from db import get_mongo_db, run_query
 
 COLECCION = "fichas_especie"
@@ -14,7 +14,6 @@ NOMBRES_TIPO = {
 
 
 def get_documentos_especie(especie_id):
-    """Ficha principal y documentos secundarios de una especie (o None si no tiene ficha)."""
     return get_mongo_db()[COLECCION].find_one({"especie_id": int(especie_id)}, {"_id": 0})
 
 
@@ -23,7 +22,6 @@ def ids_con_ficha():
 
 
 def listar_especies_con_ficha():
-    """Especies (de MySQL) que tienen ficha en MongoDB, para el desplegable de la app."""
     ids = sorted(ids_con_ficha())
     if not ids:
         return []
@@ -32,7 +30,6 @@ def listar_especies_con_ficha():
 
 
 def formatear_arbol(doc):
-    """Representacion jerarquica en texto: ficha > documentos secundarios > campos."""
     def campos(v, nivel):
         sangria = "    " * nivel
         out = []

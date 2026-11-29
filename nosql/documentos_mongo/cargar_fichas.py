@@ -1,13 +1,11 @@
-"""Tarea 5: carga fichas de especie (documento principal) con documentos secundarios en MongoDB.
-Los datos de la ficha salen de MySQL, asi el especie_id coincide con Especie.IDProd.
-Uso:  python nosql/documentos_mongo/cargar_fichas.py [--por-categoria 2]"""
+
 import argparse, random, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))
 from db import run_query, get_mongo_db
 from documentos import COLECCION
 
-# parametros de agua tipicos segun el tipo de agua (busqueda por fragmento del nombre, en minusculas)
+
 PARAMS_AGUA = [
     ("marin", dict(temperatura_c=(24, 26), ph=(8.1, 8.4), densidad=(1.023, 1.025), dureza_dkh=(7, 9))),
     ("salobre", dict(temperatura_c=(24, 28), ph=(7.8, 8.4), densidad=(1.005, 1.015), dureza_dkh=(10, 15))),
@@ -84,7 +82,7 @@ def historial_crecimiento(esp, rnd):
     return {"tipo": "historial_crecimiento", "etapas": etapas}
 
 
-# cada categoria lleva documentos secundarios distintos (estructuras variables)
+
 TIPOS_POR_CATEGORIA = {
     "Pez": [certificado, guia_alimentacion, manual_enfermedades, historial_crecimiento, analisis_agua],
     "Invertebrado": [certificado, guia_alimentacion, analisis_agua],
@@ -116,18 +114,20 @@ def construir_ficha(esp):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--por-categoria", type=int, default=2, help="fichas por categoria (4 categorias; minimo 2 para llegar a 5+)")
+    ap.add_argument("--todas", action="store_true", help="crear una ficha para CADA especie de MySQL (asi el Explorador funciona con cualquiera)")
     a = ap.parse_args()
+    filtro = "" if a.todas else "WHERE (SELECT COUNT(*) FROM Especie x WHERE x.Categoria = e.Categoria AND x.IDProd < e.IDProd) < %s "
+    params = () if a.todas else (a.por_categoria,)
     especies = run_query(
         "SELECT e.IDProd, e.NombreComun, e.NombreCientifico, e.Categoria, e.TipoSustrato, e.HorasLuz, e.LitrosMinimosTanque, "
         "ta.Tipo AS TipoAgua, t.Nombre AS Temporada, ce.Descripcion AS Cuidados "
         "FROM Especie e JOIN TipoAgua ta ON ta.IDTA = e.IDTA JOIN Temporada t ON t.IDT = e.IDT "
         "JOIN Cuidados_Especificos ce ON ce.IDCE = e.IDCE "
-        "WHERE (SELECT COUNT(*) FROM Especie x WHERE x.Categoria = e.Categoria AND x.IDProd < e.IDProd) < %s "
-        "ORDER BY e.Categoria, e.IDProd", (a.por_categoria,))
+        + filtro + "ORDER BY e.Categoria, e.IDProd", params or None)
     fichas = [construir_ficha(e) for e in especies]
     db = get_mongo_db()
     if COLECCION not in db.list_collection_names():
-        try:   # validacion minima de la estructura (si el servidor la admite)
+        try:  
             db.create_collection(COLECCION, validator={"$jsonSchema": {
                 "bsonType": "object", "required": ["especie_id", "nombre_comun", "categoria", "documentos_secundarios"],
                 "properties": {"especie_id": {"bsonType": "int"}, "documentos_secundarios": {"bsonType": "array"}}}})
@@ -138,9 +138,11 @@ def main():
     col.create_index("especie_id", unique=True)
     col.insert_many(fichas)
     print(f"Fichas cargadas: {col.count_documents({})}")
-    for f in fichas:
+    for f in fichas[:12]:
         print(f"  #{f['especie_id']} {f['nombre_comun']} ({f['categoria']}): "
               + ", ".join(d['tipo'] for d in f['documentos_secundarios']))
+    if len(fichas) > 12:
+        print(f"  ... y {len(fichas) - 12} fichas mas")
 
 
 if __name__ == "__main__":

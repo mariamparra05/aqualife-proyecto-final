@@ -1,5 +1,4 @@
-"""Dado el id de una especie, muestra su ficha y todos sus documentos secundarios de forma jerarquica.
-Uso:  python nosql/documentos_mongo/consulta_especie.py 3"""
+
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))

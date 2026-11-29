@@ -4,6 +4,8 @@ import streamlit as st
 from db import run_query, run_transaction, nativo
 
 st.set_page_config(page_title="Gestor de precios", layout="wide")
+from estilo import aplicar  # noqa: E402
+aplicar()
 st.title("Gestor de precios")
 st.caption("Cada cambio de precio queda registrado por el trigger trg_auditoria_precios en Historial_Precios")
 

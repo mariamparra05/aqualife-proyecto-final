@@ -4,6 +4,8 @@ import streamlit as st
 from db import run_query, nativo
 
 st.set_page_config(page_title="Selector de consultas", layout="wide")
+from estilo import aplicar 
+aplicar()
 st.title("Selector de consultas")
 
 CARPETA = Path(__file__).resolve().parents[2] / "sql" / "01_consultas"
@@ -14,6 +16,8 @@ ETIQUETAS = {
     "3d": "3.d Tendencias de contribución según el tipo de agua",
     "3e": "3.e Vendedores mejor calificados",
     "3h": "3.h Influencers e impacto en ventas",
+    "3h2": "3.h (parte 2) Especies de mayor interacción de cada influencer",
+    "3h4": "3.h Influencers: ventas antes y después, y conversión",
     "3i": "3.i Vendedores con comportamiento anómalo",
 }
 archivos = {f.stem: f for f in sorted(CARPETA.glob("*.sql"))}

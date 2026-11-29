@@ -4,6 +4,8 @@ from db import run_query
 import hilos
 
 st.set_page_config(page_title="Gestión de conversaciones", layout="wide")
+from estilo import aplicar  # noqa: E402
+aplicar()
 st.title("Gestión de conversaciones")
 
 fuente = st.radio("Fuente del hilo", ["MySQL (relacional)", "Neo4j (grafo)"], horizontal=True)

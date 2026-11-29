@@ -1,5 +1,4 @@
-"""Tarea 4.b: carga en Neo4j el hilo de comentarios (mismos IDC que en MySQL) y lo consulta.
-Uso:  python nosql/hilos_neo4j/cargar_hilo_neo4j.py [IDC_raiz]      (por defecto 2000001, el hilo de prueba)"""
+
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "app"))

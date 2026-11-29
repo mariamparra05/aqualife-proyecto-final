@@ -1,4 +1,4 @@
-"""Hilos de comentarios: version relacional (MySQL) y version en grafo (Neo4j). Mismos IDC en ambas."""
+
 from db import run_query, run_command, call_procedure, get_neo4j_driver, nativo
 
 # ----------------------------------------------------------------------------- MySQL
@@ -16,13 +16,11 @@ def raices_de_publicacion(idpub, limite=100):
 
 
 def get_hilo_sql(idc):
-    """Conversacion completa a partir de un comentario (procedimiento sp_hilo_comentarios)."""
     res = call_procedure("sp_hilo_comentarios", (int(idc),))
     return res[0] if res else []
 
 
 def responder(idc_padre, idu, texto):
-    """Inserta una respuesta al comentario idc_padre (la publicacion se toma del padre). Devuelve el nuevo IDC."""
     padre = run_query("SELECT IDPub FROM Comentar WHERE IDC = %s", (int(idc_padre),))
     if not padre:
         raise ValueError("El comentario padre no existe")
@@ -68,7 +66,6 @@ RETURN c.idc AS idc, padre.idc AS idc_padre, length(path) AS profundidad,
 
 
 def sincronizar_hilo_neo4j(raiz_idc):
-    """Copia a Neo4j el hilo que nace en raiz_idc (leyendo MySQL). Devuelve cuantos comentarios cargo."""
     hilo = get_hilo_sql(raiz_idc)
     filas = [{"idc": int(h["IDC"]), "idc_padre": None if h["IDC_Padre"] is None else int(h["IDC_Padre"]),
               "idu": int(h["IDU"]), "autor": h["Autor"], "comentario": h["Comentario"],
@@ -85,12 +82,10 @@ def sincronizar_hilo_neo4j(raiz_idc):
 
 
 def ordenar_hilo(filas):
-    """Ordena en preorden (cada respuesta debajo de su padre) usando la ruta raiz->comentario."""
     return sorted(filas, key=lambda f: tuple(f["ruta"]))
 
 
 def get_hilo_neo4j(idc):
-    """Conversacion completa desde Neo4j. Devuelve las mismas columnas que sp_hilo_comentarios."""
     drv = get_neo4j_driver()
     with drv.session() as s:
         filas = s.run(CY_HILO, idc=int(idc)).data()
@@ -99,7 +94,6 @@ def get_hilo_neo4j(idc):
 
 
 def comparar_hilos(idc):
-    """Comprueba que MySQL y Neo4j devuelven los mismos identificadores de comentario."""
     a = [h["IDC"] for h in get_hilo_sql(idc)]
     b = [h["IDC"] for h in get_hilo_neo4j(idc)]
     return {"mysql": len(a), "neo4j": len(b), "mismos_ids": set(a) == set(b), "mismo_orden": a == b}
