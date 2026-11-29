@@ -1,11 +1,6 @@
--- 4.a Hilos de conversacion en el modelo relacional (lista de adyacencia).
--- Requiere 05_mejoras_diseno.sql (Comentar con IDC, IDC_Padre y Fecha).
--- Contiene: (1) trigger de integridad, (2) hilo de prueba con 22 subcomentarios,
--- (3) procedimiento sp_hilo_comentarios(IDC) que devuelve la conversacion completa.
--- Los IDC del hilo de prueba (2000001 a 2000023) deben ser los mismos en Neo4j (tarea 4.b).
+
 USE AquaLife;
 
--- (1) Una respuesta debe pertenecer a la misma publicacion que su comentario padre
 DROP TRIGGER IF EXISTS trg_comentar_misma_publicacion;
 DELIMITER $$
 CREATE TRIGGER trg_comentar_misma_publicacion BEFORE INSERT ON Comentar
@@ -21,7 +16,7 @@ BEGIN
 END$$
 DELIMITER ;
 
--- (2) Hilo de diagnostico colaborativo (ich en un acuario). Publicacion 1; usuarios 1 a 4.
+
 INSERT IGNORE INTO Comentar (IDC, IDU, IDPub, Comentario, IDC_Padre, Fecha) VALUES
 (2000001, 1, 1, 'Mi pez tiene puntitos blancos en las aletas y no come. Que puede ser?', NULL, '2026-01-02 09:00:00'),
 (2000002, 2, 1, 'Parece ich. Cual es la temperatura del agua?', 2000001, '2026-01-02 09:17:00'),
@@ -47,8 +42,7 @@ INSERT IGNORE INTO Comentar (IDC, IDU, IDPub, Comentario, IDC_Padre, Fecha) VALU
 (2000022, 1, 1, 'Gracias, en 3 dias ya veo mejoria. Les cuento.', 2000021, '2026-01-02 14:57:00'),
 (2000023, 4, 1, 'Excelente. Mantén el tratamiento hasta completar los 10 dias.', 2000022, '2026-01-02 15:14:00');
 
--- (3) Conversacion completa a partir de un comentario inicial.
--- Devuelve cada comentario con su profundidad; el orden (ruta) deja cada respuesta bajo su padre.
+
 DROP PROCEDURE IF EXISTS sp_hilo_comentarios;
 DELIMITER $$
 CREATE PROCEDURE sp_hilo_comentarios(IN p_idc INT)

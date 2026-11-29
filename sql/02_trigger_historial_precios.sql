@@ -1,6 +1,4 @@
--- 3.f Trigger de auditoria de precios.
--- Ejecutar con el cliente mysql (usa DELIMITER). Requiere haber ejecutado 05_mejoras_diseno.sql
--- (Precio en DECIMAL), aunque tambien funciona con FLOAT.
+
 USE AquaLife;
 
 CREATE TABLE IF NOT EXISTS Historial_Precios (

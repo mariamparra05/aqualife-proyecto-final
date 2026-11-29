@@ -1,4 +1,4 @@
--- Vistas que usan las consultas 3h2 y 3h4. Se cargan una vez (sql/cargar_sql.sh las ejecuta).
+
 USE AquaLife;
 
 CREATE OR REPLACE VIEW v_influencers AS

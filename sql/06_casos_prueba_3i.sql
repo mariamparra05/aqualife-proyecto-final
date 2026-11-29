@@ -1,8 +1,4 @@
--- Casos de prueba para 3.i (OPCIONAL). Los datos generados son aleatorios y no contienen vendedores
--- realmente sospechosos; este script inserta 1 vendedor y 10 compradores ficticios (IDU 2001 a 2011) que
--- cumplen los 4 patrones: precios con +40 % en el mismo mes, notas solo de 5 y 1,
--- compradores que solo compran a ese vendedor y precios 3 a 4 veces superiores al resto.
--- Se puede ejecutar varias veces: ignora los registros ya existentes.
+
 USE AquaLife;
 INSERT IGNORE INTO Usuario (IDU, Nombre, DireccionParticular, Email, FechaDeNacimiento, Notificaciones, ConfiguracionDePrivacidad)
 VALUES (2001, 'Vendedor Sospechoso (prueba)', 'Calle Falsa 123', 'sospechoso.prueba@email.com', '1990-01-01', 'activada', 'No compartir');

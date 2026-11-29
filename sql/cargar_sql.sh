@@ -1,7 +1,5 @@
-#!/bin/sh
-# Carga todos los scripts en el orden correcto sobre el contenedor MySQL de AquaLife.
-# Uso (desde la raiz del repo):  sh sql/cargar_sql.sh            (con casos de prueba de 3.i: sh sql/cargar_sql.sh --pruebas)
-cd "$(dirname "$0")"   # funciona desde cualquier carpeta
+
+cd "$(dirname "$0")"   
 CONT=aqualife_mysql
 run() { echo ">> $1"; docker exec -i $CONT mysql -uroot -proot --default-character-set=utf8mb4 AquaLife < "$1"; }
 run 05_mejoras_diseno.sql
