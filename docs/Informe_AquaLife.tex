@@ -1,0 +1,349 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx,booktabs,longtable,array,xcolor,fancyhdr,hyperref,fancyvrb,caption}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,babel}
+\graphicspath{{../}{./}}
+\definecolor{azul}{HTML}{12355B}
+\definecolor{agua}{HTML}{1B7F8C}
+\hypersetup{colorlinks=true,linkcolor=azul,urlcolor=agua,citecolor=azul}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\emergencystretch=4em
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\small Informe Técnico -- AquaLife}
+\fancyhead[R]{\small Bases de Datos, Curso 2026-2027}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\captionsetup{font=small,labelfont=bf}
+\DeclareCaptionType{listing}[Fragmento][Lista de fragmentos]
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\cod}[1]{\texttt{\detokenize{#1}}}
+\fvset{fontsize=\footnotesize,frame=single,framesep=2mm,rulecolor=\color{azul!40}}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{azul} Informe Técnico\par}
+\vspace{0.5em}
+{\Large\bfseries Proyecto AquaLife: ingeniería inversa y diseño híbrido\\ con MySQL, MongoDB y Neo4j\par}
+\vspace{1em}
+{\large Mariam Parra Cárdenas \quad Henry Reyes Beausoleil \quad Angie Rosquet Rodríguez\par}
+\vspace{0.4em}
+Facultad de Matemática y Computación, Universidad de La Habana\\
+Licenciatura en Ciencia de Datos \textperiodcentered{} Curso 2026-2027\par
+\vspace{0.4em}
+{\small Repositorio: \url{https://github.com/mariamparra05/aqualife-proyecto-final}}
+\end{center}
+
+\begin{abstract}
+\noindent En este informe contamos cómo reconstruimos la base de datos de AquaLife a partir de un esquema sin documentación, qué carencias encontramos y cómo las resolvimos. Partimos de un modelo entidad-relación extendido propio y lo ampliamos con las mejoras que hacían falta para responder las consultas analíticas del enunciado. Resolvimos los hilos de comentarios en dos modelos, relacional y de grafos, usando los mismos identificadores, y guardamos las fichas de especies, de estructura variable, en una base documental. Todo se reúne en un panel de Streamlit que accede a los tres motores sin ORM. El informe recoge las decisiones de diseño, la comparación entre modelos y las limitaciones que reconocemos.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%% =====================================================================
+\section{Introducción y alcance}
+
+\subsection{De qué partimos}
+Cuando abrimos AquaLife no había documentación ni nadie de la empresa a quien preguntarle. Lo que teníamos era un contenedor de MySQL con más de un millón de filas y una particularidad que nos costó un rato entender: el archivo \cod{init.sql} no se queda dentro del contenedor, porque se genera al construir la imagen y se borra cuando termina la primera carga. Acabamos reconstruyendo el esquema a partir del script generador (\cod{generate_init_sql.py}) y comprobándolo contra la base ya cargada con \cod{SHOW CREATE TABLE} y las claves foráneas de \cod{information_schema}.
+
+La base tiene 17 tablas, y al leerlas aparecieron cosas que condicionaron el resto del trabajo. No existe una tabla de vendedores: el vendedor es simplemente otro usuario, el que figura en \cod{Compra.IDUV}, así que no hay manera de distinguir tiendas de criadores. Los comentarios no tienen identificador, porque su clave es el par (usuario, publicación). Y ni las publicaciones ni los comentarios guardan fecha, algo que no notamos hasta que quisimos contar actividad por período.
+
+\subsection{Cómo organizamos el trabajo}
+Fuimos en orden: primero el modelo entidad-relación extendido, luego las mejoras que la base necesitaba, las consultas analíticas, los hilos de comentarios en dos modelos, las fichas de especies en documentos y, al final, el panel en Streamlit. Todo el acceso a datos está escrito a mano con SQL explícito, sin ORM, como pide el enunciado. Cada tecnología se encarga de lo que mejor encaja con ella (Cuadro~\ref{tab:paradigmas}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Qué resuelve cada motor en AquaLife.}\label{tab:paradigmas}
+\begin{tabular}{P{2.6cm}P{3.2cm}P{8.2cm}}
+\toprule
+\textbf{Paradigma} & \textbf{Tecnología} & \textbf{Qué guarda o resuelve} \\ \midrule
+Relacional & MySQL & Usuarios, publicaciones, reacciones, compras, contribuciones, especies y productos; las consultas 3.a a 3.i, el trigger y los procedimientos almacenados; los comentarios como fuente de verdad. \\
+Documental & MongoDB & Las fichas de especie con sus documentos secundarios, que tienen estructura variable. \\
+Grafos & Neo4j & Una copia de los hilos de comentarios para recorrerlos como red de respuestas. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Estructura del informe}
+La Sección~\ref{sec:arq} describe la arquitectura y el modelo conceptual, y la Sección~\ref{sec:mejoras} las mejoras que hicimos al diseño. La Sección~\ref{sec:mysql} cubre lo que vive en MySQL: la lógica del servidor, las consultas y la organización de los scripts. Las Secciones~\ref{sec:mongo} y~\ref{sec:hilos} justifican los modelos no relacionales. La Sección~\ref{sec:global} compara los tres, la~\ref{sec:app} explica la aplicación, la~\ref{sec:pruebas} las pruebas y la~\ref{sec:lim} las limitaciones. Cerramos con las conclusiones.
+
+%% =====================================================================
+\section{Arquitectura general y modelo conceptual}\label{sec:arq}
+
+\subsection{Visión de conjunto}
+El sistema se levanta con Docker Compose: el \cod{docker-compose.yml} que entregó el profesor construye MySQL con los datos y arranca también MongoDB y Neo4j, además de otros servicios que no necesitamos. La aplicación de Streamlit se conecta a los tres motores por sus puertos habituales. La Figura~\ref{fig:arq} resume cómo se relacionan: las líneas discontinuas son los identificadores que mantenemos de acuerdo entre sistemas.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=Stealth,
+  caja/.style={draw=azul,rounded corners,align=center,minimum height=1.1cm,fill=azul!8,font=\small},
+  motor/.style={caja,minimum width=3.4cm,fill=agua!14}]
+\node[caja,minimum width=11.5cm,fill=agua!8] (app) at (0,3.2) {\textbf{Aplicación Streamlit} (\texttt{app/})\\\scriptsize mysql-connector-python \quad pymongo \quad neo4j};
+\node[motor] (my) at (-4.2,0) {\textbf{MySQL}\\\scriptsize relacional -- puerto 3306};
+\node[motor] (mo) at (0,0) {\textbf{MongoDB}\\\scriptsize documental -- puerto 27017};
+\node[motor] (ne) at (4.2,0) {\textbf{Neo4j}\\\scriptsize grafos -- puertos 7474 y 7687};
+\draw[<->] (app.south -| my.north) -- (my.north);
+\draw[<->] (app.south -| mo.north) -- (mo.north);
+\draw[<->] (app.south -| ne.north) -- (ne.north);
+\draw[dashed,->] (my.east) -- node[above,font=\scriptsize]{IDProd} (mo.west);
+\draw[dashed,->] (my.south) to[bend right=28] node[below,font=\scriptsize]{IDC de los comentarios} (ne.south);
+\end{tikzpicture}
+\caption{Arquitectura del sistema. MySQL es la fuente de verdad; MongoDB se enlaza por \texttt{IDProd} y Neo4j por \texttt{IDC}.}\label{fig:arq}
+\end{figure}
+
+\subsection{Entidades y atributos}
+La Figura~\ref{fig:merx} muestra el MERX que reconstruimos. Tiene nueve entidades. \cod{Usuario} (IDU, Nombre, DireccionParticular, Email, FechaDeNacimiento, Notificaciones y ConfiguracionDePrivacidad) es la que concentra más relaciones: publica, comenta, reacciona, compra, vende y contribuye. \cod{Publicacion} (IDPub, Texto), \cod{Video} y \cod{Foto} (un identificador y una URL) completan la parte social. Del lado de la tienda están \cod{Producto} (IDProd, Nombre, Descripcion, Precio) y tres catálogos pequeños: \cod{TipoAgua}, \cod{Temporada} y \cod{Cuidados_Especificos}. La edad no figura como atributo porque se deriva de la fecha de nacimiento.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{Merx_aqualife.png}
+\caption{Modelo entidad-relación extendido de AquaLife.}\label{fig:merx}
+\end{figure}
+
+\subsection{Relaciones y especialización}
+\cod{Especie} es una especialización de \cod{Producto}: hereda el identificador, el nombre, la descripción y el precio, y añade lo biológico (NombreCientifico, NombreComun, Categoria, TipoSustrato, HorasLuz y LitrosMinimosTanque). Los equipos no tienen atributos propios, así que no los dibujamos como entidad aparte: son, sencillamente, los productos que no son especie. Cada especie se asocia con un tipo de agua, una temporada y unos cuidados específicos, que por eso viven en entidades separadas. Alrededor de la publicación están \cod{Realizar} (quién la escribe), \cod{Reaccionar} (con el tipo y la fecha de la reacción), \cod{Comentar} (con el texto), \cod{Tener_Video} y \cod{TenerFoto}; los usuarios también se relacionan con las especies mediante \cod{Gustar}.
+
+\subsection{Las tres decisiones que más pensamos}
+\textbf{Compra como relación ternaria.} Una compra involucra a un comprador, un vendedor y un producto a la vez, y sus datos (Fecha, Precio, Cantidad, Puntuacion y Opinion) pertenecen a esa combinación, no al producto. Por eso el precio vive en la compra y no solo en \cod{Producto}: así conservamos lo que se pagó en su día aunque el precio del catálogo cambie después. El mismo \cod{Usuario} participa dos veces en la relación, como comprador y como vendedor.
+
+\textbf{Contribución como agregación.} Una contribución (la bitácora de mantenimiento) es un usuario hablando de una especie en una fecha. Modelamos la relación \cod{Contribuir} entre \cod{Especie}, \cod{Usuario} y la fecha, y la tratamos como una agregación para poder asociarle fotos y videos (\cod{Contribucion_Foto} y \cod{Contribucion_Video}). Se identifica por la especie y la fecha, y de ahí sale la clave de la tabla.
+
+\textbf{Catálogos separados.} Tipo de agua, temporada y cuidados podrían ser columnas de texto de \cod{Especie}, pero repetirían el mismo texto en miles de filas. Al separarlos, cambiar el nombre de un tipo de agua es tocar una sola fila.
+
+%% =====================================================================
+\section{Mejoras al diseño de la base}\label{sec:mejoras}
+Al intentar responder las consultas del enunciado vimos que el esquema original se quedaba corto, y reunimos los cambios en \cod{05_mejoras_diseno.sql}. Ninguno modifica el MERX anterior; lo extienden (Cuadro~\ref{tab:mejoras}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Cambios al diseño original y su motivo.}\label{tab:mejoras}
+\begin{tabular}{P{4.6cm}P{9.8cm}}
+\toprule
+\textbf{Cambio} & \textbf{Por qué lo hicimos} \\ \midrule
+\cod{Publicacion.Fecha} & Sin fecha de publicación no se pueden contar publicaciones por período (3.g) ni medir ventas antes y después de publicar (3.h). \\
+\cod{Comentar} con \cod{IDC}, \cod{IDC_Padre} y \cod{Fecha} & Con la clave original un usuario solo comenta una vez por publicación y no hay identificador para encadenar respuestas. \\
+Tabla \cod{Historial_Precios} y precios en \cod{DECIMAL(10,2)} & La auditoría del trigger necesita dónde escribir, y \cod{FLOAT} da errores de redondeo en dinero y en porcentajes. \\
+Restricciones de rango y un trigger comprador distinto de vendedor & La base aceptaba puntuaciones fuera de 1 a 5 y compras de un usuario a sí mismo. No es un \cod{CHECK} porque MySQL no lo permite sobre columnas con claves foráneas \cod{ON UPDATE CASCADE}. \\
+Catálogo \cod{TipoReaccion} & Deja explícito qué reacciones son positivas y cuáles negativas (3.b) y el peso de cada una en el puntaje de influencers (3.h). \\
+Vista \cod{Vista_Equipo} e índices en \cod{Compra}, \cod{Reaccionar} y \cod{Contribucion} & Hace visible el subtipo implícito y ayuda a las consultas con más de un millón de filas. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+Las fechas que añadimos a los datos que ya existían son un relleno determinista y artificial, porque los datos originales no las tenían. Preferimos decirlo claramente a hacerlas pasar por reales.
+
+%% =====================================================================
+\section{Modelo relacional en MySQL}\label{sec:mysql}
+
+\subsection{Papel de MySQL}
+MySQL es el núcleo: catálogo, usuarios, compras, reacciones y todo lo analítico, donde necesitamos integridad referencial y transacciones. El precio de usar además otros dos motores es tener que mantenerlos de acuerdo, y por eso MySQL es la fuente de verdad y las otras dos bases se cargan desde allí o se enlazan por identificador.
+
+\subsection{Lógica en el servidor}
+
+\subsubsection{Auditoría de precios}
+El trigger \cod{trg_auditoria_precios} (Fragmento~\ref{lst:trigger}) se dispara después de cada \cod{UPDATE} sobre \cod{Producto} y, solo si el precio cambió, escribe en \cod{Historial_Precios} el producto, el precio anterior y el nuevo, el porcentaje de cambio, la fecha y hora, y el usuario. El porcentaje queda en NULL si el precio anterior era cero, para no dividir por cero. El usuario lo pone la aplicación: antes del \cod{UPDATE} ejecuta \cod{SET @usuario_app} en la misma conexión (por eso el gestor de precios usa una transacción), y si no hay variable el trigger usa el usuario de MySQL.
+
+\captionof{listing}{Trigger de auditoría de precios.}\label{lst:trigger}
+\begin{Verbatim}
+CREATE TRIGGER trg_auditoria_precios
+AFTER UPDATE ON Producto
+FOR EACH ROW
+BEGIN
+  IF NOT (OLD.Precio <=> NEW.Precio) THEN
+    INSERT INTO Historial_Precios
+      (IDProd, PrecioAnterior, PrecioNuevo, PorcentajeCambio, Usuario)
+    VALUES (OLD.IDProd, OLD.Precio, NEW.Precio,
+      CASE WHEN OLD.Precio = 0 THEN NULL
+           ELSE ROUND((NEW.Precio - OLD.Precio) / OLD.Precio * 100, 2) END,
+      COALESCE(@usuario_app, USER()));
+  END IF;
+END
+\end{Verbatim}
+
+Esta parte nos dio un susto útil. Al ejecutar el programa de pruebas por primera vez, seis comprobaciones fallaron, y una de las causas era que había dos triggers sobre \cod{Producto} (\cod{trg_auditoria_precios} y \cod{trg_auditoria_precio}): cada cambio de precio quedaba registrado dos veces. El segundo venía de un script de definición que estaba junto a las consultas y se ejecutaba desde el selector. Eliminamos el duplicado con \cod{08_limpiar_duplicados.sql}, movimos esos scripts fuera de la carpeta de consultas y añadimos al programa de pruebas una comprobación que exige un único trigger de auditoría.
+
+\subsubsection{Procedimientos almacenados}
+\cod{sp_analisis_usuario} recibe un usuario y un rango de fechas y devuelve dos resultados: una fila con las métricas (publicaciones, reacciones dadas y recibidas, comentarios, compras, monto gastado y contribuciones) y otra con la especie más comprada y la más contribuida. Valida antes de calcular: con \cod{SIGNAL SQLSTATE '45000'} rechaza un usuario inexistente y un rango con las fechas invertidas, y la aplicación muestra ese mensaje tal cual. Para que el último día entre completo comparamos con \cod{fecha < fin + 1 día} en lugar de \cod{BETWEEN}. El otro procedimiento, \cod{sp_hilo_comentarios}, se describe en la Sección~\ref{sec:hilos}.
+
+\subsubsection{Vistas}
+El análisis de influencers (3.h) se apoya en dos vistas auxiliares, definidas en \cod{07_vistas_3h.sql}, que dejan las consultas principales más cortas y fáciles de leer. Son scripts de definición, no consultas, y por eso no están en la carpeta de consultas.
+
+\subsection{Consultas analíticas (3.a a 3.i)}
+En el termómetro de la comunidad (3.a) unimos con \cod{LEFT JOIN} una subconsulta que ya agrupa las reacciones por publicación. Así las publicaciones sin reacciones aparecen con cero y, además, unir antes de agrupar no multiplica filas ni distorsiona los conteos. Para los balances de reacciones positivas frente a negativas (3.b), el reparto por edades (3.c) y los puntajes ponderados (3.h) usamos expresiones condicionales (\cod{CASE WHEN}) dentro de \cod{SUM} y \cod{COUNT}, que resuelven cada cosa en una sola lectura de la tabla y permiten evitar divisiones entre cero con \cod{NULLIF}.
+
+Algunas decisiones que tuvimos que tomar porque el enunciado no las fija: qué reacciones cuentan como positivas (Me gusta, Me encanta, Me asombra y Me divierte) y cuáles como negativas (Me entristece y Me enoja); la edad se calcula a una fecha fija, el 1 de enero de 2026 que usa el generador, para que el resultado de 3.c no cambie con los días; y, como no existe la figura del vendedor, el ranking de 3.e se calcula sobre \cod{Compra.IDUV}.
+
+\textbf{Influencers (3.h).} El puntaje suma las reacciones recibidas con los pesos del enunciado (1, 2 y 1,5) y 2 por cada comentario, sin contar lo que el propio autor hace en sus publicaciones. De los cinco primeros miramos las especies con las que más interactúan y las ventas de esas especies en las dos semanas anteriores y posteriores a sus publicaciones y contribuciones. Una publicación no está ligada a ninguna especie en el esquema, así que solo podemos usar sus contribuciones y compras. La tasa de conversión es la proporción de usuarios que reaccionaron a sus publicaciones y después compraron alguna especie.
+
+\textbf{Vendedores anómalos (3.i).} Buscamos cuatro patrones: variación de precio superior al 30\,\% en un mismo mes, calificaciones polarizadas (muchos 5 y muchos 1), compradores que casi no compran a otros vendedores y precios muy fuera de lo normal frente a otros vendedores del mismo producto. Cada patrón da una puntuación entre 0 y 1, y el índice de sospecha combina las cuatro con pesos 0,30, 0,25, 0,25 y 0,20, junto con las evidencias en texto. Como los datos son aleatorios, ningún vendedor cumple estos patrones de forma natural; por eso escribimos \cod{06_casos_prueba_3i.sql}, que inserta un vendedor ficticio que los cumple y nos permitió comprobar que la consulta lo detecta.
+
+\subsection{Organización de los scripts SQL}
+La carpeta \cod{sql/} está numerada en el orden en que se ejecuta, y cada archivo responde a una decisión que tomamos durante el trabajo (Cuadro~\ref{tab:scripts}).
+
+{\small
+\begin{longtable}{P{6.7cm}P{7.7cm}}
+\caption{Scripts de la carpeta \texttt{sql/} y su razón de ser.}\label{tab:scripts}\\
+\toprule \textbf{Archivo} & \textbf{Por qué existe} \\ \midrule \endfirsthead
+\toprule \textbf{Archivo} & \textbf{Por qué existe} \\ \midrule \endhead
+\cod{01_consultas/} & Las consultas analíticas 3.a a 3.i, una por archivo. Solo contiene sentencias de lectura, porque el selector de la aplicación ejecuta lo que encuentra ahí. \\
+\cod{02_trigger_historial_precios.sql} & La tabla de auditoría y el trigger, para que cada cambio de precio quede registrado sin depender de que alguien lo anote. \\
+\cod{03_sp_analisis_usuario.sql} & El análisis de un usuario encapsulado en un procedimiento con sus validaciones, para no repetir lógica compleja en la interfaz. \\
+\cod{04_hilos_comentarios.sql} & El trigger de integridad, el hilo de prueba de 22 respuestas y \cod{sp_hilo_comentarios}. \\
+\cod{05_mejoras_diseno.sql} & Los cambios de la Sección~\ref{sec:mejoras}, reunidos en un solo script que se ejecuta una vez. \\
+\cod{06_casos_prueba_3i.sql} & El vendedor ficticio con los cuatro patrones, para ver funcionar la consulta 3.i. \\
+\cod{07_vistas_3h.sql} & Las vistas auxiliares de 3.h. \\
+\cod{08_limpiar_duplicados.sql} & Elimina el trigger duplicado que registraba dos veces cada cambio de precio. \\
+\cod{09_archivados_ddl/} & Los scripts de definición que estaban junto a las consultas (3f, 3g, 3h1 y 3h3). Los apartamos para no mezclar definiciones con consultas ni romper el programa de pruebas, que espera solo lectura en \cod{01_consultas}. \\
+\cod{cargar_sql.sh} y \cod{LEEME.md} & Cargan todo en el orden correcto con un solo comando y explican el uso, para que cualquiera pueda repetir la instalación. \\
+\bottomrule
+\end{longtable}}
+
+%% =====================================================================
+\section{Modelo documental (MongoDB): fichas de especies}\label{sec:mongo}
+
+\subsection{Por qué un modelo documental}
+Un pez de agua fría, un coral y una planta no necesitan lo mismo, y eso se nota en sus documentos. Al coral le interesan la densidad del agua, el calcio y el magnesio; a la planta, el CO$_2$, el hierro y los fosfatos; al pez de agua fría, un rango de temperatura distinto del de los tropicales. Además, no todos llevan los mismos documentos: una planta no tiene certificado sanitario de parásitos, pero sí una guía de fertilización por estación. Forzar todo eso en tablas habría exigido muchas columnas casi siempre vacías o una tabla por cada tipo de documento.
+
+\subsection{Estructura de las fichas}
+Cada especie tiene un documento principal (la Ficha de Especie) con un arreglo de documentos secundarios incrustado: certificado sanitario, guía de alimentación estacional, manual de tratamiento de enfermedades, historial de crecimiento y análisis de agua. El campo \cod{especie_id} es el mismo \cod{Especie.IDProd} de MySQL y los datos de cada ficha se leen de allí al cargarla, de modo que no pueden desajustarse. El Fragmento~\ref{lst:ficha} muestra, a modo ilustrativo, la forma de una ficha de coral.
+
+\captionof{listing}{Forma de una ficha de especie (valores ilustrativos).}\label{lst:ficha}
+\begin{Verbatim}
+{
+  "especie_id": 6,
+  "tipo_documento": "ficha_especie",
+  "categoria": "Coral",
+  "requisitos": { "temperatura_c": {"min": 24, "max": 26},
+                  "ph": {"min": 8.1, "max": 8.4} },
+  "documentos_secundarios": [
+    { "tipo": "certificado_sanitario", "resultado": "Apto para la venta" },
+    { "tipo": "analisis_agua",
+      "parametros": { "densidad": {"min": 1.023, "max": 1.025},
+                      "calcio_ppm": {"min": 400, "max": 450} } },
+    { "tipo": "historial_crecimiento",
+      "etapas": [ {"meses": 3, "diametro_cm": 3} ] }
+  ]
+}
+\end{Verbatim}
+
+Cargamos 8 fichas de ejemplo (2 por categoría), cada una con entre 3 y 5 documentos secundarios de tipos distintos, y el script admite una ficha por cada especie si se quiere. Un validador \cod{$jsonSchema} exige los campos básicos y hay un índice único sobre \cod{especie_id}.
+
+\subsection{Incrustar o referenciar}
+Incrustamos los documentos secundarios porque siempre se leen junto a la ficha y no crecen mucho: la consulta es un solo \cod{find_one} por especie.
+
+\subsection{Cuándo dejaríamos de incrustar}
+Cambiaríamos de idea si los documentos empezaran a pesar mucho (un documento de MongoDB admite hasta 16~MB), si se actualizaran por separado y con frecuencia, o si se necesitara consultarlos sin pasar por la especie. Entonces los guardaríamos en otra colección y los enlazaríamos por el identificador de la especie. La limitación que sí asumimos hoy es que no hay claves foráneas entre MongoDB y MySQL: la coincidencia de identificadores la garantiza el script de carga.
+
+%% =====================================================================
+\section{Hilos de comentarios: relacional frente a grafo}\label{sec:hilos}
+
+\subsection{El hilo de prueba}
+Para probar los hilos escribimos una conversación de diagnóstico que podría pasar en AquaLife: alguien cuenta que su pez tiene puntitos blancos en las aletas y no come, otros preguntan por la temperatura y por los nitritos, aparece la recomendación de un cambio de agua, alguien advierte que no se use cobre si hay invertebrados y la conversación se ramifica hacia la cuarentena de los peces nuevos. Son 22 respuestas con hasta 13 niveles de profundidad. Sus identificadores van de 2000001 a 2000023, por encima del millón de comentarios existentes, para no chocar con ninguno.
+
+\subsection{Diseño relacional}
+Cada comentario guarda el identificador de su padre en \cod{IDC_Padre} (vacío en el comentario inicial). Un trigger impide que alguien responda a un comentario de otra publicación. Para recuperar la conversación completa usamos una consulta recursiva dentro del procedimiento \cod{sp_hilo_comentarios} (Fragmento~\ref{lst:cte}): parte del comentario inicial y va uniendo cada respuesta con su padre. Lo que más nos costó fue el orden: para que cada respuesta aparezca justo debajo de su padre construimos una ruta con los identificadores rellenos con ceros a la izquierda y ordenamos por ella. La recursión también tiene un tope (\cod{cte_max_recursion_depth}, 1000 niveles por defecto), que en conversaciones normales no se acerca ni de lejos.
+
+\captionof{listing}{Recuperación recursiva de un hilo en MySQL.}\label{lst:cte}
+\begin{Verbatim}
+WITH RECURSIVE hilo AS (
+  SELECT IDC, IDC_Padre, 0 AS Profundidad,
+         CAST(LPAD(IDC, 10, '0') AS CHAR(1000)) AS Ruta
+  FROM Comentar WHERE IDC = p_idc              -- comentario inicial
+  UNION ALL
+  SELECT c.IDC, c.IDC_Padre, h.Profundidad + 1,
+         CONCAT(h.Ruta, '/', LPAD(c.IDC, 10, '0'))
+  FROM Comentar c JOIN hilo h ON c.IDC_Padre = h.IDC
+)
+SELECT * FROM hilo ORDER BY Ruta;
+\end{Verbatim}
+
+\subsection{Diseño de grafo}
+En Neo4j cada comentario es un nodo \cod{Comentario} y cada autor un nodo \cod{Usuario}; las relaciones son \cod{ESCRIBIO} y \cod{RESPONDE_A}, de la respuesta hacia su padre. La conversación completa sale con un solo patrón de camino de longitud variable (Fragmento~\ref{lst:cypher}). Cargamos el hilo leyendo MySQL y comprobamos que ambos devuelven los mismos identificadores en el mismo orden; esa comprobación forma parte del programa de pruebas.
+
+\captionof{listing}{Recuperación de un hilo en Neo4j (Cypher).}\label{lst:cypher}
+\begin{Verbatim}
+MATCH path = (c:Comentario)-[:RESPONDE_A*0..]->
+                  (raiz:Comentario {idc: $idc})
+MATCH (u:Usuario)-[:ESCRIBIO]->(c)
+OPTIONAL MATCH (c)-[:RESPONDE_A]->(padre:Comentario)
+RETURN c.idc AS idc, padre.idc AS idc_padre,
+       length(path) AS profundidad,
+       u.nombre AS autor, c.texto AS comentario
+\end{Verbatim}
+
+\subsection{Comparación}
+\begin{table}[htbp]
+\centering\small
+\caption{Hilos de comentarios en MySQL y en Neo4j.}\label{tab:hilos}
+\begin{tabular}{P{3.3cm}P{5.5cm}P{5.5cm}}
+\toprule
+\textbf{Aspecto} & \textbf{Relacional (MySQL)} & \textbf{Grafo (Neo4j)} \\ \midrule
+Leer una conversación completa & Consulta recursiva y una ruta para ordenar. & Un patrón de camino; es lo que el motor hace de forma natural. \\
+Integridad & Claves foráneas y el trigger de la misma publicación, dentro de transacciones. & Unicidad del identificador; el resto lo comprueba la aplicación. \\
+Relación con el resto de los datos & Un \cod{JOIN} con usuarios, publicaciones o compras. & Los demás datos no están ahí: o se duplican o se consultan en MySQL. \\
+Preguntas sobre la red de respuestas & Posibles, pero con recursión más pesada. & Quién responde a quién o qué ramas son más largas salen con facilidad. \\
+Mantenimiento & Una base que ya existe. & Un motor más que desplegar y mantener sincronizado. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Conclusión sobre los hilos}
+Los comentarios de AquaLife viven pegados a usuarios, publicaciones y compras, y necesitamos que no se pueda responder fuera de su publicación ni insertar a medias. Para eso el modelo relacional es el más cómodo y debe ser la fuente de verdad. El grafo gana cuando lo que interesa es la forma de la conversación (ramas, caminos, quién responde a quién), y por eso nos parece razonable tenerlo como copia de lectura para análisis. No medimos todavía cuál de los dos es más rápido con hilos muy grandes, y por eso no afirmamos nada sobre rendimiento.
+
+%% =====================================================================
+\section{Comparación global de los tres paradigmas}\label{sec:global}
+\begin{table}[htbp]
+\centering\small
+\caption{MySQL, MongoDB y Neo4j en el contexto de AquaLife.}\label{tab:global}
+\begin{tabular}{P{2.6cm}P{3.9cm}P{3.9cm}P{3.9cm}}
+\toprule
+\textbf{Aspecto} & \textbf{MySQL} & \textbf{MongoDB} & \textbf{Neo4j} \\ \midrule
+Qué guarda & Usuarios, compras, reacciones y los comentarios (fuente de verdad). & Fichas de especie con sus documentos secundarios. & El mismo hilo de comentarios como nodos y relaciones. \\
+Fortaleza & Integridad, transacciones y consultas con \cod{JOIN}. & Estructura variable y lectura de un documento completo. & Recorridos y relaciones entre elementos. \\
+Debilidad & Esquema rígido; la recursión es más pesada de escribir. & Sin claves foráneas ni \cod{JOIN} entre colecciones. & Un motor más que mantener; datos duplicados. \\
+Consulta típica & Ventas por mes, ranking de vendedores, trigger de precios. & Dada una especie, devolver su ficha completa. & Dado un comentario, devolver toda su conversación. \\
+Cuándo elegirlo & Datos muy relacionados que exigen integridad. & Documentos que se leen y se escriben enteros y cambian de forma. & Cuando importan los caminos y las conexiones. \\ \bottomrule
+\end{tabular}
+\end{table}
+Ningún motor sustituye a los demás: los usamos en conjunto. El precio es mantenerlos sincronizados, y por eso MySQL es la fuente de verdad y Neo4j se carga desde allí.
+
+%% =====================================================================
+\section{La aplicación en Streamlit}\label{sec:app}
+La aplicación es multipágina: una portada con el estado de las conexiones y cinco pantallas (Cuadro~\ref{tab:pantallas}). Todo el acceso a datos está en tres módulos (\cod{db.py}, \cod{hilos.py} y \cod{documentos.py}) y usa \cod{mysql-connector-python}, \cod{pymongo} y \cod{neo4j} con consultas escritas a mano y siempre parametrizadas, de modo que lo que escribe el usuario nunca se concatena en el SQL. Cada acción está protegida con \cod{try/except} y muestra un mensaje en pantalla en vez de una traza. La parte visual (colores, tarjetas, espaciado) está separada en \cod{estilo.py} y en el tema de \cod{.streamlit/config.toml}, de forma que se puede cambiar sin tocar la lógica.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Pantallas de la aplicación.}\label{tab:pantallas}
+\begin{tabular}{P{4cm}P{10.4cm}}
+\toprule
+\textbf{Pantalla} & \textbf{Qué hace} \\ \midrule
+Selector de consultas & Lee los archivos de \cod{sql/01_consultas}, muestra el SQL, ejecuta la consulta elegida y presenta una tabla descargable; con la 3.h calcula además la correlación entre puntaje e incremento de ventas. \\
+Análisis de usuario & Llama a \cod{sp_analisis_usuario} con los parámetros que escribe el administrador y muestra métricas, un gráfico de reacciones y las especies destacadas, con mensajes claros cuando el usuario no existe o las fechas están invertidas. \\
+Gestión de conversaciones & Permite leer un hilo desde MySQL o desde Neo4j, moverse por sus ramas y responder a cualquier comentario. \\
+Explorador de documentos & Presenta la ficha de una especie y sus documentos secundarios en pestañas. \\
+Gestor de precios & Lista y filtra productos, cambia el precio y enseña el historial que escribió el trigger, lo que demuestra que se disparó. \\ \bottomrule
+\end{tabular}
+\end{table}
+
+%% =====================================================================
+\section{Pruebas y reproducibilidad}\label{sec:pruebas}
+Escribimos \cod{pruebas/probar_proyecto.py}, un programa que revisa de una vez la estructura (las 17 tablas, las mejoras, un único trigger de auditoría y los procedimientos), que cada consulta de \cod{01_consultas} se ejecute y devuelva lo esperado, el trigger, el procedimiento con sus errores, el hilo de comentarios en MySQL y, si están disponibles, MongoDB y Neo4j. Las pruebas que modifican datos se hacen dentro de una transacción que se deshace. En la última ejecución las 29 comprobaciones dieron resultado correcto, sin fallos ni omisiones.
+
+Para que cualquiera pueda repetir la instalación, el \cod{docker-compose.yml} levanta los servicios, \cod{cargar_sql.sh} ejecuta los scripts SQL en su orden y los datos se generan siempre igual a partir de una semilla fija y una fecha de referencia.
+
+%% =====================================================================
+\section{Limitaciones y mejoras futuras}\label{sec:lim}
+Los datos son aleatorios, de modo que los resultados de 3.h (por ejemplo, una conversión muy alta) no deben leerse como hallazgos reales. Las fechas que añadimos a lo existente son artificiales. La base no distingue tiendas de criadores y la clave de \cod{Contribucion} permite una sola contribución por especie y día. La copia en Neo4j se actualiza desde la aplicación, no de forma automática. Si empezáramos de nuevo, daríamos clave propia a las contribuciones, añadiríamos un perfil de vendedor y pondríamos pruebas automáticas desde el primer día, no al final.
+
+%% =====================================================================
+\section{Conclusiones}
+AquaLife nos enseñó que una base de datos sin documentación se entiende de afuera hacia adentro: primero reconstruir el modelo, después comprobar qué le falta para responder las preguntas reales del negocio y solo entonces construir encima. Las carencias que encontramos (comentarios sin identificador, ausencia de fechas, precios en \cod{FLOAT}) no eran detalles menores: bloqueaban justo lo que se nos pedía, y corregirlas fue lo que hizo posibles los hilos, la auditoría y el análisis por períodos.
+
+También vimos que cada motor tiene su lugar. MySQL aguanta la integridad y el análisis, MongoDB encaja con las fichas de estructura variable y Neo4j muestra la forma de una conversación con muy poco esfuerzo, a cambio de mantenerlos de acuerdo entre sí. Y el episodio del trigger duplicado nos convenció de que las pruebas automáticas valen la pena desde el principio: sin ellas, cada cambio de precio habría seguido registrándose dos veces sin que nadie lo notara.
+
+\end{document}
