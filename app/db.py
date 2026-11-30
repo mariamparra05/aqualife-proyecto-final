@@ -1,5 +1,5 @@
-"""Conexiones y utilidades de acceso a datos de AquaLife (sin ORM: SQL escrito a mano).
-Valores por defecto = los del docker-compose.yml provisto; se pueden cambiar con variables de entorno / .env."""
+"""Conexiones y utilidades de acceso a datos de AquaLife.
+Valores por defecto = los del docker-compose.yml provisto"""
 import os
 from decimal import Decimal
 from datetime import date, datetime
